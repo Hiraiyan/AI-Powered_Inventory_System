@@ -14,8 +14,8 @@ import { VoiceFeedback } from '../../components/VoiceFeedback';
 import { LanguagePackPrompt } from '../../components/LanguagePackPrompt';
 import { startListening, stopListening, requestSpeechPermissions } from '../../services/speechService';
 import { translateToEnglish } from '../../services/translationService';
-import { normalizeText, classifyIntent, extractEntities } from '../../services/nluEngine';
-import { resolveItem } from '../../services/itemResolver';
+import { normalizeText, parseCommands } from '../../services/nluEngine';
+import { resolveItems } from '../../services/itemResolver';
 import { executeCommand } from '../../services/commandExecutor';
 
 export default function POSScreen() {
@@ -196,32 +196,37 @@ export default function POSScreen() {
         setAiStatus('processing');
         
         try {
-          // Pipeline
-          const englishText = await translateToEnglish(text);
-          const normalized = normalizeText(englishText);
-          const intent = classifyIntent(normalized);
-          const entities = extractEntities(normalized);
+          // Pipeline: NLU without translation
+          const { text: normalized } = normalizeText(text);
+          const commands = parseCommands(normalized);
           
-          if (entities.length === 0 && intent !== 'CHECKOUT' && intent !== 'QUERY') {
+          if (commands.length === 0) {
              setAiStatus('result');
-             setAiResultText('Could not detect any items');
+             setAiResultText('Could not detect any commands');
              setTimeout(() => setAiStatus('idle'), 2500);
              return;
           }
           
-          const resolvedEntities = entities.map(ent => ({
-            quantity: ent.quantity,
-            resolvedItem: resolveItem(ent.itemString, useInventoryStore.getState().items)
-          })).filter(ent => ent.resolvedItem !== null && ent.resolvedItem.confidence >= 0.5) as any;
+          const command = commands[0];
+          let resolvedItems: any[] = [];
+          if (command.itemString) {
+            resolvedItems = resolveItems(command.itemString, useInventoryStore.getState().items);
+          }
           
-          if (resolvedEntities.length === 0 && entities.length > 0) {
+          if (resolvedItems.length === 0 && command.itemString.length > 0) {
              setAiStatus('result');
              setAiResultText('Item not found in inventory');
              setTimeout(() => setAiStatus('idle'), 2500);
              return;
           }
           
-          const result = executeCommand(intent, resolvedEntities, () => setCheckoutVisible(true));
+          const result = await executeCommand(
+            command,
+            resolvedItems,
+            useCartStore.getState(),
+            useInventoryStore.getState(),
+            () => setCheckoutVisible(true)
+          );
           setAiResultText(result.message);
           setAiStatus('result');
           setTimeout(() => setAiStatus('idle'), 2500);

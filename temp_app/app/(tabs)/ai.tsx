@@ -2,16 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity,
   FlatList, KeyboardAvoidingView, Platform, StyleSheet,
-  SafeAreaView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Send, Bot, User, Zap, Cpu, Trash2 } from 'lucide-react-native';
 import { useChatStore, AiMode, ChatMessage } from '../../store/chatStore';
 import { useInventoryStore } from '../../store/inventoryStore';
-import { normalizeText, classifyIntent, extractEntities } from '../../services/nluEngine';
-import { resolveItem } from '../../services/itemResolver';
+import { useCartStore } from '../../store/cartStore';
+import { normalizeText, parseCommands } from '../../services/nluEngine';
+import { resolveItems, ResolvedItem } from '../../services/itemResolver';
 import { executeCommand } from '../../services/commandExecutor';
-import { translateToEnglish } from '../../services/translationService';
 
 type ActiveMode = AiMode;
 
@@ -30,17 +29,60 @@ const MODE_CONFIG: Record<ActiveMode, { label: string; color: string; icon: Reac
   },
 };
 
+const SLASH_COMMANDS = [
+  { command: '/add', description: 'Add item to cart', example: 'add 2 coke' },
+  { command: '/remove', description: 'Remove item from cart', example: 'remove 1 pepsi' },
+  { command: '/change', description: 'Change item quantity', example: 'gawing 5 coke' },
+  { command: '/swap', description: 'Swap cart item', example: 'swap pepsi to coke' },
+  { command: '/clear', description: 'Clear entire cart', example: 'clear cart' },
+  { command: '/checkout', description: 'Proceed to checkout', example: 'checkout' },
+  { command: '/price', description: 'Check item price', example: 'magkano coke' },
+  { command: '/total', description: 'Get cart total', example: 'total' },
+  { command: '/stock', description: 'Check item stock', example: 'stock of pepsi' },
+  { command: '/lowstock', description: 'Show low stock items', example: 'low stock' },
+  { command: '/search', description: 'Search by category', example: 'ano mga kape' },
+  { command: '/compare', description: 'Compare prices', example: 'compare pepsi or coke' },
+  { command: '/sales', description: 'View sales data', example: 'benta ngayon' },
+  { command: '/bestseller', description: 'Show best sellers', example: 'best seller' },
+  { command: '/lastsale', description: 'Last transaction', example: 'last sale' },
+  { command: '/undo', description: 'Undo last cart action', example: 'undo' },
+];
+
 export default function AIChatScreen() {
   const insets = useSafeAreaInsets();
   const {
     messages, addMessage, clearMessages,
     aiMode, setAiMode,
     isAiProcessing, setAiProcessing,
+    getPendingContext, setPendingContext, clearPendingContext,
   } = useChatStore();
-  const { items } = useInventoryStore();
+  const cartStore = useCartStore();
+  const inventoryStore = useInventoryStore();
 
   const [inputText, setInputText] = useState('');
   const flatListRef = useRef<FlatList>(null);
+
+  const showSlashOverlay = inputText.startsWith('/');
+  const slashQuery = showSlashOverlay ? inputText.slice(1).toLowerCase().trim() : '';
+  const filteredSlashCommands = showSlashOverlay
+    ? SLASH_COMMANDS.filter((cmd) => {
+        if (!slashQuery) return true;
+        const commandName = cmd.command.toLowerCase();
+        const commandWithoutSlash = commandName.startsWith('/') ? commandName.slice(1) : commandName;
+        const exampleText = cmd.example.toLowerCase();
+        const descText = cmd.description ? cmd.description.toLowerCase() : '';
+        return (
+          commandName.includes(slashQuery) ||
+          commandWithoutSlash.includes(slashQuery) ||
+          exampleText.includes(slashQuery) ||
+          descText.includes(slashQuery)
+        );
+      })
+    : [];
+
+  useEffect(() => {
+    inventoryStore.loadItems();
+  }, []);
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -64,45 +106,117 @@ export default function AIChatScreen() {
       return;
     }
 
-    // --- Basic AI Mode: NLU Pipeline ---
     setAiProcessing(true);
     try {
-      const englishText = await translateToEnglish(text);
-      const normalized = normalizeText(englishText);
-      const intent = classifyIntent(normalized);
-      const entities = extractEntities(normalized);
+      const cleanText = text.startsWith('/') ? text.slice(1).trimStart() : text;
 
-      if (entities.length === 0 && intent !== 'CHECKOUT' && intent !== 'QUERY') {
+      // 1. Check pendingContext FIRST (active disambiguation follow-ups)
+      const pending = getPendingContext();
+      if (pending !== null) {
+        const candidates = pending.candidates;
+        const matchedCandidates = resolveItems(cleanText, candidates.map(c => c.item), 1);
+
+        if (matchedCandidates.length > 0) {
+          const result = await executeCommand(
+            pending.originalCommand,
+            matchedCandidates,
+            cartStore,
+            inventoryStore
+          );
+          addMessage({
+            role: 'assistant',
+            text: result.success ? `✅ ${result.message}` : `⚠️ ${result.message}`,
+          });
+          clearPendingContext();
+        } else {
+          addMessage({
+            role: 'assistant',
+            text: `I couldn't match "${cleanText}" to any of the options. Please try again or type the full product name.`,
+          });
+        }
+        return;
+      }
+
+      // 2. Pass raw user text directly to normalizeText (no translateToEnglish)
+      const { text: normalized, protectedPhrases } = normalizeText(cleanText);
+
+      // 3. Run parseCommands(normalized)
+      const commands = parseCommands(normalized);
+
+      if (commands.length === 0) {
         addMessage({
           role: 'assistant',
-          text: "🤔 Couldn't detect any items. Try: \"Add 2 Coke\", \"Remove Pepsi\", or \"Total\".",
+          text: "I didn't catch that. Type / to see available commands.",
         });
         return;
       }
 
-      const resolvedEntities = entities
-        .map(ent => ({
-          quantity: ent.quantity,
-          resolvedItem: resolveItem(ent.itemString, items),
-        }))
-        .filter(ent => ent.resolvedItem !== null && ent.resolvedItem!.confidence >= 0.5) as any;
+      // 4. Loop over ParsedCommand[]
+      const responses: string[] = [];
 
-      if (resolvedEntities.length === 0 && entities.length > 0) {
-        const searched = entities.map(e => `"${e.itemString}"`).join(', ');
-        addMessage({
-          role: 'assistant',
-          text: `❌ Item not found: ${searched}. Check the name and try again.`,
-        });
-        return;
+      for (const command of commands) {
+        // Restore protected phrases in command.itemString
+        let itemString = command.itemString;
+        if (itemString) {
+          for (const [placeholder, original] of protectedPhrases) {
+            itemString = itemString.replace(placeholder, original);
+          }
+          command.itemString = itemString;
+        }
+
+        // Resolve items via resolveItems
+        let resolvedItems: ResolvedItem[] = [];
+        if (command.itemString && command.itemString.trim()) {
+          resolvedItems = resolveItems(command.itemString, inventoryStore.items);
+        }
+
+        // Execute command
+        const result = await executeCommand(
+          command,
+          resolvedItems,
+          cartStore,
+          inventoryStore
+        );
+
+        // If result.requiresDisambiguation
+        if (result.requiresDisambiguation && result.disambiguationCandidates) {
+          setPendingContext({
+            type: 'DISAMBIGUATE',
+            originalCommand: command,
+            candidates: result.disambiguationCandidates,
+            timestamp: Date.now(),
+          });
+
+          const options = result.disambiguationCandidates
+            .map((c, i) => `${i + 1}. ${c.item.name}`)
+            .join('\n');
+
+          addMessage({
+            role: 'assistant',
+            text: `Which one did you mean?\n${options}`,
+          });
+
+          // Halt further command execution
+          return;
+        }
+
+        const formattedMsg = result.success ? `✅ ${result.message}` : `⚠️ ${result.message}`;
+        responses.push(formattedMsg);
       }
 
-      const result = executeCommand(intent, resolvedEntities);
+      // Aggregate responses and output assistant message to chat
+      if (responses.length > 0) {
+        addMessage({
+          role: 'assistant',
+          text: responses.join('\n'),
+        });
+      }
+    } catch (error: any) {
       addMessage({
         role: 'assistant',
-        text: result.success ? `✅ ${result.message}` : `⚠️ ${result.message}`,
+        text: `❌ Error: ${error?.message || 'Something went wrong.'}`,
       });
-    } catch (e: any) {
-      addMessage({ role: 'assistant', text: `❌ Error: ${e.message || 'Something went wrong.'}` });
+      console.error('NLU Pipeline Error:', error);
     } finally {
       setAiProcessing(false);
     }
@@ -235,6 +349,30 @@ export default function AIChatScreen() {
         keyboardVerticalOffset={insets.bottom + 60}
       >
         <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 16) + 75 }]}>
+          {showSlashOverlay && filteredSlashCommands.length > 0 && (
+            <View style={styles.slashOverlay}>
+              <FlatList
+                data={filteredSlashCommands}
+                keyExtractor={(item) => item.command}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={true}
+                nestedScrollEnabled={true}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.slashItem}
+                    onPress={() => setInputText(item.example)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.slashItemHeader}>
+                      <Text style={styles.slashCmdText}>{item.command}</Text>
+                      <Text style={styles.slashDescText}>{item.description}</Text>
+                    </View>
+                    <Text style={styles.slashExampleText}>{item.example}</Text>
+                  </TouchableOpacity>
+                )}
+              />
+            </View>
+          )}
           {isAiProcessing && (
             <View style={styles.processingBar}>
               <Text style={styles.processingText}>Thinking...</Text>
@@ -459,6 +597,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
   },
+  slashOverlay: {
+    position: 'absolute',
+    bottom: '100%',
+    left: 16,
+    right: 16,
+    marginBottom: 8,
+    backgroundColor: '#0E0E12',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 14,
+    maxHeight: 220,
+    zIndex: 1000,
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    overflow: 'hidden',
+  },
+  slashItem: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  slashItemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  slashCmdText: {
+    color: '#5E6AD2',
+    fontWeight: '700',
+    fontSize: 14,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  slashDescText: {
+    color: '#8A8F98',
+    fontSize: 12,
+  },
+  slashExampleText: {
+    color: '#5E6AD2',
+    fontStyle: 'italic',
+    fontSize: 11,
+    opacity: 0.7,
+  },
   processingBar: {
     alignItems: 'center',
     paddingBottom: 8,
@@ -497,3 +682,4 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
   },
 });
+
