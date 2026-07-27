@@ -104,6 +104,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
               <View>
                   <Text className="text-foreground-muted text-xs mb-1 ml-1">Item Name</Text>
                   <TextInput 
+                      nativeID="add-item-name-input"
                       className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                       placeholder="e.g. Coca-Cola 1.5L"
                       placeholderTextColor="#8A8F98"
@@ -116,6 +117,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="flex-1">
                       <Text className="text-foreground-muted text-xs mb-1 ml-1">Category</Text>
                       <TextInput 
+                          nativeID="add-item-category-input"
                           className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                           placeholder="Beverages"
                           placeholderTextColor="#8A8F98"
@@ -126,6 +128,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="w-1/3">
                       <Text className="text-foreground-muted text-xs mb-1 ml-1">Initial Qty</Text>
                       <TextInput 
+                          nativeID="add-item-qty-input"
                           className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground font-bold"
                           keyboardType="numeric"
                           placeholder="0"
@@ -140,6 +143,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="flex-1">
                       <Text className="text-foreground-muted text-[10px] uppercase tracking-widest font-mono mb-1 ml-1">Cost</Text>
                       <TextInput 
+                          nativeID="add-item-cost-input"
                           className="bg-surface border border-border-default rounded-xl px-3 py-3 text-foreground"
                           keyboardType="numeric"
                           placeholder="0.00"
@@ -151,6 +155,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="flex-1">
                       <Text className="text-foreground-muted text-[10px] uppercase tracking-widest font-mono mb-1 ml-1">Retail</Text>
                       <TextInput 
+                          nativeID="add-item-retail-input"
                           className="bg-surface border border-border-default rounded-xl px-3 py-3 text-foreground font-bold"
                           keyboardType="numeric"
                           placeholder="0.00"
@@ -162,6 +167,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="flex-1">
                       <Text className="text-[#10b981] text-[10px] uppercase tracking-widest font-mono mb-1 ml-1">Profit</Text>
                       <TextInput 
+                          nativeID="add-item-profit-input"
                           className="bg-surface border border-[#10b981]/30 rounded-xl px-3 py-3 text-[#10b981] font-bold bg-[#10b981]/5"
                           keyboardType="numeric"
                           placeholder="0.00"
@@ -176,6 +182,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="w-1/3">
                       <Text className="text-foreground-muted text-xs mb-1 ml-1">Unit Type</Text>
                       <TextInput 
+                          nativeID="add-item-unit-type-input"
                           className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                           value={form.unit_type}
                           onChangeText={(t) => setForm({...form, unit_type: t})}
@@ -184,6 +191,7 @@ export const AddItemModal = ({ visible, onClose }: AddItemModalProps) => {
                   <View className="flex-1">
                       <Text className="text-foreground-muted text-xs mb-1 ml-1">Low Stock Warning Threshold</Text>
                       <TextInput 
+                          nativeID="add-item-min-threshold-input"
                           className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground text-status-critical"
                           keyboardType="numeric"
                           value={form.min_stock_threshold}

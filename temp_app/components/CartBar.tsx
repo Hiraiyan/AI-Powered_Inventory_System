@@ -1,15 +1,17 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
 import { ShoppingCart, ChevronUp } from 'lucide-react-native';
 import { useCartStore } from '../store/cartStore';
 
 interface CartBarProps {
   onViewCart: () => void;
   onCheckout: () => void;
+  /** When true, CartBar hides itself — used while CartItemsList sheet is open */
+  hidden?: boolean;
 }
 
-export const CartBar = ({ onViewCart, onCheckout }: CartBarProps) => {
+export const CartBar = ({ onViewCart, onCheckout, hidden = false }: CartBarProps) => {
   const cart = useCartStore(s => s.cart);
   const getTotal = useCartStore(s => s.getTotal);
   const getItemCount = useCartStore(s => s.getItemCount);
@@ -17,17 +19,30 @@ export const CartBar = ({ onViewCart, onCheckout }: CartBarProps) => {
   const itemCount = getItemCount();
   const total = getTotal();
 
+  const shouldShow = itemCount > 0 && !hidden;
+
+  // Fast, no-bounce timing — snappy for POS use
   const animatedStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(shouldShow ? 1 : 0, {
+      duration: 100,
+      easing: Easing.out(Easing.linear),
+    }),
     transform: [
-      { translateY: withSpring(itemCount > 0 ? 0 : 120, { damping: 20, stiffness: 200 }) },
+      {
+        translateY: withTiming(shouldShow ? 0 : 80, {
+          duration: 100,
+          easing: Easing.out(Easing.linear),
+        }),
+      },
     ],
-    opacity: withTiming(itemCount > 0 ? 1 : 0, { duration: 200 }),
   }));
 
+  // Don't render at all when cart is empty (saves layout cost)
   if (itemCount === 0) return null;
 
   return (
     <Animated.View
+      pointerEvents={shouldShow ? 'auto' : 'none'}
       style={[animatedStyle, {
         position: 'absolute',
         bottom: 68, // just above tab bar
@@ -38,7 +53,7 @@ export const CartBar = ({ onViewCart, onCheckout }: CartBarProps) => {
     >
       <View
         style={{
-          backgroundColor: 'rgba(14,14,18,0.96)',
+          backgroundColor: 'rgba(14,14,18,0.97)',
           borderWidth: 1,
           borderColor: 'rgba(94,106,210,0.3)',
           borderRadius: 20,

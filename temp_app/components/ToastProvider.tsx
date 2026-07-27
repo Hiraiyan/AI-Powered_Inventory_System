@@ -25,7 +25,8 @@ export const ToastProvider = () => {
             top: 0,
             left: 20,
             right: 20,
-            zIndex: 9999,
+            zIndex: 1000,
+            pointerEvents: 'none' as const,
         };
     });
 
@@ -45,7 +46,10 @@ export const ToastProvider = () => {
 
     return (
         <Animated.View style={animatedStyle} pointerEvents="none">
-            <View className={`px-4 py-3 rounded-2xl flex-row items-center border shadow-[0_10px_30px_rgba(0,0,0,0.5)] ${bgClass}`}>
+            <View
+                style={{ pointerEvents: 'none' }}
+                className={`px-4 py-3 rounded-2xl flex-row items-center border shadow-[0_10px_30px_rgba(0,0,0,0.5)] ${bgClass}`}
+            >
                 <Icon size={20} color={iconColor} />
                 <Text className="text-foreground ml-3 font-semibold text-sm flex-1">{toast.message}</Text>
             </View>

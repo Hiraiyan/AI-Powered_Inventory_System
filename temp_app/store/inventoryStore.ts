@@ -34,6 +34,7 @@ interface InventoryState {
   items: InventoryItem[];
   transactions: Transaction[];
   isLoading: boolean;
+  isCheckingOut: boolean; // Global lock to prevent double-checkout
   toast: ToastData;
   showToast: (message: string, type: 'success' | 'error' | 'info') => void;
   hideToast: () => void;
@@ -48,13 +49,17 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   items: [],
   transactions: [],
   isLoading: false,
+  isCheckingOut: false,
   toast: { message: '', type: 'info', visible: false },
 
   showToast: (message, type) => {
     set({ toast: { message, type, visible: true } });
-    setTimeout(() => {
-        set({ toast: { message, type, visible: false } });
-    }, 3000); 
+    if ((globalThis as any)._toastTimeout) {
+      clearTimeout((globalThis as any)._toastTimeout);
+    }
+    (globalThis as any)._toastTimeout = setTimeout(() => {
+      set((state) => ({ toast: { ...state.toast, visible: false } }));
+    }, 3000);
   },
 
   hideToast: () => set((state) => ({ toast: { ...state.toast, visible: false } })),
@@ -79,7 +84,9 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     set({ isLoading: true });
     try {
       const db = await getDb();
-      const allTxs = await db.getAllAsync<Transaction>('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 50');
+      const allTxs = await db.getAllAsync<Transaction>(
+        'SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 50'
+      );
       set({ transactions: allTxs, isLoading: false });
     } catch (error) {
       console.error('Failed to load transactions:', error);
@@ -89,67 +96,66 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
 
   addItem: async (item) => {
     try {
-        const db = await getDb();
-        const result = await db.runAsync(
-            `INSERT INTO inventory_items (name, category, supplier_id, unit_type, quantity, min_stock_threshold, cost_price, retail_price)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [item.name, item.category, item.supplier_id || null, item.unit_type, item.quantity, item.min_stock_threshold, item.cost_price, item.retail_price]
+      const db = await getDb();
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `INSERT INTO inventory_items (name, category, supplier_id, unit_type, quantity, min_stock_threshold, cost_price, retail_price)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [item.name, item.category, item.supplier_id || null, item.unit_type, item.quantity, item.min_stock_threshold, item.cost_price, item.retail_price]
         );
-        // Reload items
-        get().loadItems();
+      });
+      await get().loadItems();
     } catch (err) {
-        console.error('Failed to add item:', err);
+      console.error('Failed to add item:', err);
+      throw err;
     }
   },
 
   updateItem: async (item) => {
     try {
-        const db = await getDb();
+      const db = await getDb();
+      await db.withTransactionAsync(async () => {
         await db.runAsync(
-            `UPDATE inventory_items SET name=?, category=?, unit_type=?, quantity=?, min_stock_threshold=?, cost_price=?, retail_price=? WHERE item_id=?`,
-            [item.name, item.category, item.unit_type, item.quantity, item.min_stock_threshold, item.cost_price, item.retail_price, item.item_id]
+          `UPDATE inventory_items SET name=?, category=?, unit_type=?, quantity=?, min_stock_threshold=?, cost_price=?, retail_price=? WHERE item_id=?`,
+          [item.name, item.category, item.unit_type, item.quantity, item.min_stock_threshold, item.cost_price, item.retail_price, item.item_id]
         );
-        get().loadItems();
+      });
+      await get().loadItems();
     } catch (err) {
-        console.error('Failed to update item:', err);
+      console.error('Failed to update item:', err);
+      throw err;
     }
   },
 
   adjustStock: async (itemId, quantityChanged, actionType, totalAmount) => {
     try {
-        const db = await getDb();
-        const item = get().items.find(i => i.item_id === itemId);
-        if(!item) return;
+      const db = await getDb();
+      const item = get().items.find((i) => i.item_id === itemId);
+      if (!item) return;
 
-        const newQty = item.quantity + quantityChanged;
-        const unitPrice = item.retail_price;
+      const newQty = item.quantity + quantityChanged;
+      const unitPrice = item.retail_price;
 
-        // Perform compound transactions with manual rollback support
-        await db.execAsync('BEGIN TRANSACTION;');
-        
-        try {
-            await db.runAsync(`UPDATE inventory_items SET quantity = ? WHERE item_id = ?`, [newQty, itemId]);
-            
-            const txResult = await db.runAsync(
-                `INSERT INTO transactions (action_type, total_amount) VALUES (?, ?)`, 
-                [actionType, totalAmount]
-            );
-            
-            await db.runAsync(
-                `INSERT INTO transaction_details (transaction_id, item_id, quantity_changed, unit_price_at_time) VALUES (?, ?, ?, ?)`,
-                [txResult.lastInsertRowId, itemId, quantityChanged, unitPrice]
-            );
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `UPDATE inventory_items SET quantity = ? WHERE item_id = ?`,
+          [newQty, itemId]
+        );
+        const txResult = await db.runAsync(
+          `INSERT INTO transactions (action_type, total_amount) VALUES (?, ?)`,
+          [actionType, totalAmount]
+        );
+        await db.runAsync(
+          `INSERT INTO transaction_details (transaction_id, item_id, quantity_changed, unit_price_at_time) VALUES (?, ?, ?, ?)`,
+          [txResult.lastInsertRowId, itemId, quantityChanged, unitPrice]
+        );
+      });
 
-            await db.execAsync('COMMIT;');
-        } catch (error) {
-            await db.execAsync('ROLLBACK;');
-            throw error;
-        }
-
-        get().loadItems();
-        get().loadTransactions();
+      await get().loadItems();
+      await get().loadTransactions();
     } catch (err) {
-        console.error('Failed to adjust stock:', err);
+      console.error('Failed to adjust stock:', err);
+      throw err;
     }
-  }
+  },
 }));

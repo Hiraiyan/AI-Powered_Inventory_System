@@ -118,6 +118,7 @@ export default function InventoryScreen() {
       <View className="bg-surface border border-border-default rounded-full flex-row items-center px-5 py-3 mb-5 shadow-sm w-full">
         <Search size={20} color="#8A8F98" />
         <TextInput
+          nativeID="inventory-search-input"
           className="flex-1 ml-3 text-foreground text-sm h-full"
           placeholder="Search by name or category..."
           placeholderTextColor="#8A8F98"

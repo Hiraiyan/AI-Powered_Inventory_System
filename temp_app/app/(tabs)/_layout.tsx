@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { BlurView } from 'expo-blur';
-import { LayoutDashboard, Package, Clock, BarChart3, ShoppingCart } from 'lucide-react-native';
+import { LayoutDashboard, Package, Clock, BarChart3, ShoppingCart, Bot } from 'lucide-react-native';
 
 export default function TabLayout() {
   return (
@@ -35,6 +35,13 @@ export default function TabLayout() {
         options={{
           title: 'POS',
           tabBarIcon: ({ color }) => <ShoppingCart size={24} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="ai"
+        options={{
+          title: 'AI Chat',
+          tabBarIcon: ({ color }) => <Bot size={24} color={color} />,
         }}
       />
       <Tabs.Screen

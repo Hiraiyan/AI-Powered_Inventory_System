@@ -20,10 +20,14 @@ interface CartState {
   getTotal: () => number;
   getItemCount: () => number;
   getCartItem: (itemId: number) => CartItem | undefined;
+  isProcessing: boolean;
+  setProcessing: (status: boolean) => void;
 }
 
 export const useCartStore = create<CartState>((set, get) => ({
   cart: [],
+  isProcessing: false,
+  setProcessing: (status) => set({ isProcessing: status }),
 
   addToCart: (item) => {
     const existing = get().cart.find(c => c.item_id === item.item_id);

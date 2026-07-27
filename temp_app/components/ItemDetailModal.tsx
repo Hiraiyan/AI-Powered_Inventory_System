@@ -262,6 +262,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                             <View>
                                 <Text className="text-foreground-muted mb-2">Quantity to process:</Text>
                                 <TextInput
+                                    nativeID="item-detail-adjust-qty-input"
                                     className="bg-surface border border-border-default rounded-xl px-4 py-4 text-foreground text-2xl font-bold text-center mb-6"
                                     keyboardType="numeric"
                                     value={adjustQty}
@@ -297,6 +298,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                 <View>
                                     <Text className="text-foreground-muted text-xs mb-1 ml-1">Item Name</Text>
                                     <TextInput
+                                        nativeID="item-detail-edit-name-input"
                                         className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                                         value={editForm.name}
                                         onChangeText={(t) => setEditForm({ ...editForm, name: t })}
@@ -306,6 +308,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-1">
                                         <Text className="text-foreground-muted text-xs mb-1 ml-1">Category</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-category-input"
                                             className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                                             value={editForm.category}
                                             onChangeText={(t) => setEditForm({ ...editForm, category: t })}
@@ -314,6 +317,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-1">
                                         <Text className="text-foreground-muted text-xs mb-1 ml-1">Unit (pcs, kg)</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-unit-input"
                                             className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                                             value={editForm.unit_type}
                                             onChangeText={(t) => setEditForm({ ...editForm, unit_type: t })}
@@ -325,6 +329,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-1">
                                         <Text className="text-foreground-muted text-[10px] uppercase font-mono tracking-widest mb-1 ml-1">Cost</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-cost-input"
                                             className="bg-surface border border-border-default rounded-xl px-3 py-3 text-foreground"
                                             keyboardType="numeric"
                                             value={editForm.cost_price?.toString()}
@@ -334,6 +339,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-1">
                                         <Text className="text-foreground-muted text-[10px] uppercase font-mono tracking-widest mb-1 ml-1">Retail</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-retail-input"
                                             className="bg-surface border border-border-default rounded-xl px-3 py-3 text-foreground font-bold"
                                             keyboardType="numeric"
                                             value={editForm.retail_price?.toString()}
@@ -343,6 +349,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-1">
                                         <Text className="text-[#10b981] text-[10px] uppercase font-mono tracking-widest mb-1 ml-1">Profit</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-profit-input"
                                             className="bg-surface border border-[#10b981]/30 rounded-xl px-3 py-3 text-[#10b981] font-bold bg-[#10b981]/5"
                                             keyboardType="numeric"
                                             value={editForm.profit?.toString()}
@@ -355,6 +362,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-[2]">
                                         <Text className="text-foreground-muted text-xs mb-1 ml-1">Supplier Name</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-supplier-name-input"
                                             className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                                             value={editForm.supplier_name || ''}
                                             onChangeText={(t) => setEditForm({ ...editForm, supplier_name: t })}
@@ -363,6 +371,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                     <View className="flex-1">
                                         <Text className="text-foreground-muted text-xs mb-1 ml-1">Contact No.</Text>
                                         <TextInput
+                                            nativeID="item-detail-edit-supplier-contact-input"
                                             className="bg-surface border border-border-default rounded-xl px-4 py-3 text-foreground"
                                             value={editForm.supplier_contact || ''}
                                             onChangeText={(t) => setEditForm({ ...editForm, supplier_contact: t })}
@@ -373,6 +382,7 @@ export const ItemDetailModal = ({ visible, item, onClose }: ItemDetailModalProps
                                 <View>
                                     <Text className="text-foreground-muted text-[10px] font-mono tracking-widest uppercase mb-1 ml-1 mt-2">Critical Minimum Threshold (Alerts)</Text>
                                     <TextInput
+                                        nativeID="item-detail-edit-threshold-input"
                                         className="bg-surface border border-border-default rounded-xl px-4 py-3 text-status-critical font-bold mt-1"
                                         keyboardType="numeric"
                                         value={editForm.min_stock_threshold?.toString()}

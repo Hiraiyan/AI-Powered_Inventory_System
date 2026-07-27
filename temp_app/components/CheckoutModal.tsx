@@ -3,6 +3,7 @@ import {
   View, Text, Modal, TouchableOpacity, TextInput,
   KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, CheckCircle2 } from 'lucide-react-native';
 import { useCartStore } from '../store/cartStore';
 import { useInventoryStore } from '../store/inventoryStore';
@@ -19,14 +20,15 @@ const BILL_DENOMINATIONS = [1, 5, 10, 20, 50, 100, 200, 500, 1000];
 type BillMode = 'replace' | 'add' | 'subtract';
 
 export const CheckoutModal = ({ visible, onClose }: CheckoutModalProps) => {
+  const insets = useSafeAreaInsets();
   const cart = useCartStore(s => s.cart);
   const getTotal = useCartStore(s => s.getTotal);
   const clearCart = useCartStore(s => s.clearCart);
-  const { showToast, loadItems, loadTransactions } = useInventoryStore();
+  const { showToast, loadItems, loadTransactions, isCheckingOut } = useInventoryStore();
+  const setCheckingOut = (val: boolean) => useInventoryStore.setState({ isCheckingOut: val });
 
   const [cashReceived, setCashReceived] = useState('');
   const [billMode, setBillMode] = useState<BillMode>('replace');
-  const [isProcessing, setIsProcessing] = useState(false);
 
   // Recompute total fresh each render so it always reflects qty * price
   const total = cart.reduce((sum, item) => sum + item.retail_price * item.qty, 0);
@@ -60,56 +62,56 @@ export const CheckoutModal = ({ visible, onClose }: CheckoutModalProps) => {
   };
 
   const handleConfirm = async () => {
-    if (isProcessing || cash < total || cart.length === 0) return;
-    setIsProcessing(true);
+    // Guard: global lock prevents double-tap and concurrent voice triggers
+    if (isCheckingOut || cash < total || cart.length === 0) return;
+    setCheckingOut(true);
 
     const db = await getDb();
     try {
-      await db.execAsync('BEGIN TRANSACTION;');
-
-      const txResult = await db.runAsync(
-        `INSERT INTO transactions (action_type, total_amount) VALUES (?, ?)`,
-        ['SALE', total]
-      );
-      const txId = txResult.lastInsertRowId;
-
-      for (const item of cart) {
-        // Live stock validation before committing
-        const row = await db.getFirstAsync<{ quantity: number }>(
-          'SELECT quantity FROM inventory_items WHERE item_id = ?',
-          [item.item_id]
+      await db.withTransactionAsync(async () => {
+        const txResult = await db.runAsync(
+          `INSERT INTO transactions (action_type, total_amount) VALUES (?, ?)`,
+          ['SALE', total]
         );
-        if (!row || row.quantity < item.qty) {
-          throw new Error(`Insufficient stock for "${item.name}"`);
+        const txId = txResult.lastInsertRowId;
+
+        for (const item of cart) {
+          // Live stock validation inside the transaction
+          const row = await db.getFirstAsync<{ quantity: number }>(
+            'SELECT quantity FROM inventory_items WHERE item_id = ?',
+            [item.item_id]
+          );
+          if (!row || row.quantity < item.qty) {
+            throw new Error(`Insufficient stock for "${item.name}"`);
+          }
+
+          await db.runAsync(
+            `INSERT INTO transaction_details (transaction_id, item_id, quantity_changed, unit_price_at_time) VALUES (?, ?, ?, ?)`,
+            [txId, item.item_id, -item.qty, item.retail_price]
+          );
+          await db.runAsync(
+            `UPDATE inventory_items SET quantity = quantity - ? WHERE item_id = ?`,
+            [item.qty, item.item_id]
+          );
         }
+      });
 
-        await db.runAsync(
-          `INSERT INTO transaction_details (transaction_id, item_id, quantity_changed, unit_price_at_time) VALUES (?, ?, ?, ?)`,
-          [txId, item.item_id, -item.qty, item.retail_price]
-        );
-        await db.runAsync(
-          `UPDATE inventory_items SET quantity = quantity - ? WHERE item_id = ?`,
-          [item.qty, item.item_id]
-        );
-      }
-
-      await db.execAsync('COMMIT;');
-
+      // All DB operations committed — now update UI state
       clearCart();
       loadItems();
       loadTransactions();
       showToast('Transaction saved successfully!', 'success');
       handleClose();
     } catch (error: any) {
-      await db.execAsync('ROLLBACK;');
+      // withTransactionAsync auto-rolled back on throw
       showToast(error?.message || 'Transaction failed. No changes were made.', 'error');
       console.error('Checkout failed:', error);
     } finally {
-      setIsProcessing(false);
+      setCheckingOut(false);
     }
   };
 
-  const canConfirm = cash >= total && cart.length > 0 && !isProcessing;
+  const canConfirm = cash >= total && cart.length > 0 && !isCheckingOut;
 
   const modeColors: Record<BillMode, string> = {
     replace: '#5E6AD2',
@@ -131,7 +133,8 @@ export const CheckoutModal = ({ visible, onClose }: CheckoutModalProps) => {
             borderTopWidth: 1,
             borderColor: 'rgba(94,106,210,0.25)',
             maxHeight: '96%',
-            paddingBottom: Platform.OS === 'ios' ? 34 : 24,
+            // Dynamic safe area so Confirm button clears home indicator / nav bar
+            paddingBottom: Math.max(insets.bottom, 16),
           }}
         >
           {/* Header */}
@@ -192,13 +195,18 @@ export const CheckoutModal = ({ visible, onClose }: CheckoutModalProps) => {
               <View style={{
                 backgroundColor: 'rgba(255,255,255,0.04)',
                 borderWidth: 1,
-                borderColor: cash >= total && cashReceived ? 'rgba(16,185,129,0.5)' : 'rgba(255,255,255,0.1)',
+                borderColor: cashReceived === ''
+                  ? 'rgba(255,255,255,0.1)'
+                  : cash >= total
+                    ? 'rgba(16,185,129,0.5)'
+                    : 'rgba(244,63,94,0.5)',
                 borderRadius: 16,
                 paddingHorizontal: 20,
                 paddingVertical: 4,
-                marginBottom: 14,
+                marginBottom: 6,
               }}>
                 <TextInput
+                  nativeID="cash-received-input"
                   value={cashReceived}
                   onChangeText={setCashReceived}
                   keyboardType="decimal-pad"
@@ -210,6 +218,11 @@ export const CheckoutModal = ({ visible, onClose }: CheckoutModalProps) => {
                   }}
                 />
               </View>
+              {cashReceived !== '' && cash < total && (
+                <Text style={{ color: '#f43f5e', fontSize: 12, fontWeight: '600', textAlign: 'center', marginBottom: 10 }}>
+                  ⚠️ Cash received must be ≥ total amount (₱{total.toFixed(2)})
+                </Text>
+              )}
 
               {/* Bill mode toggle — Replace / Add / Subtract */}
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 6 }}>
@@ -307,7 +320,7 @@ export const CheckoutModal = ({ visible, onClose }: CheckoutModalProps) => {
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   {canConfirm && <CheckCircle2 size={20} color="#fff" style={{ marginRight: 8 }} />}
                   <Text style={{ color: canConfirm ? '#fff' : '#3A3A48', fontWeight: '900', fontSize: 17 }}>
-                    {isProcessing ? 'Processing...' : 'Confirm Transaction'}
+                    {isCheckingOut ? 'Processing...' : 'Confirm Transaction'}
                   </Text>
                 </View>
               </TouchableOpacity>

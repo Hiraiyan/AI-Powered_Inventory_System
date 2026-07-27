@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, TextInput, TouchableOpacity,
   Alert, BackHandler,
 } from 'react-native';
-import { Search, ShoppingCart } from 'lucide-react-native';
+import { Search } from 'lucide-react-native';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { useCartStore } from '../../store/cartStore';
 import { CartBar } from '../../components/CartBar';
@@ -20,9 +20,9 @@ import { executeCommand } from '../../services/commandExecutor';
 
 export default function POSScreen() {
   const { items, loadItems } = useInventoryStore();
+  const cart = useCartStore(s => s.cart);                  // ← reactive: triggers re-render on every cart change
   const addToCart = useCartStore(s => s.addToCart);
   const reduceFromCart = useCartStore(s => s.reduceFromCart);
-  const getCartItem = useCartStore(s => s.getCartItem);
   const getItemCount = useCartStore(s => s.getItemCount);
   const { showToast } = useInventoryStore();
 
@@ -95,7 +95,8 @@ export default function POSScreen() {
   };
 
   const renderItem = ({ item }: { item: any }) => {
-    const cartItem = getCartItem(item.item_id);
+    // Derive cart state from the reactive `cart` array — not from getCartItem() getter
+    const cartItem = cart.find(c => c.item_id === item.item_id);
     const qty = cartItem?.qty ?? 0;
     const isOutOfStock = item.quantity <= 0;
     const isInCart = qty > 0;
@@ -280,6 +281,7 @@ export default function POSScreen() {
         }}>
           <Search size={18} color="#8A8F98" />
           <TextInput
+            nativeID="pos-search-product-input"
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Search products..."
@@ -318,12 +320,13 @@ export default function POSScreen() {
         />
       </View>
 
-      {/* Product Grid */}
+      {/* Product Grid — extraData={cart} ensures cells re-render when cart changes */}
       <FlatList
         data={filteredItems}
         renderItem={renderItem}
         keyExtractor={item => item.item_id.toString()}
         numColumns={2}
+        extraData={cart}
         contentContainerStyle={{ padding: 10, paddingBottom: 160 }}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews
@@ -334,10 +337,11 @@ export default function POSScreen() {
         }
       />
 
-      {/* Floating Cart Bar */}
+      {/* Floating Cart Bar — hidden when cart review sheet is open */}
       <CartBar
         onViewCart={() => setCartListVisible(true)}
         onCheckout={() => setCheckoutVisible(true)}
+        hidden={isCartListVisible}
       />
 
       {/* Modals */}

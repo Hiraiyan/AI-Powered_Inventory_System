@@ -45,41 +45,70 @@ export default function AnalyticsScreen() {
     fetchTopItems();
   }, [timeRange, transactions]);
 
+  const { showToast } = useInventoryStore();
+
   const exportPDF = async () => {
     const lowStock = items.filter(i => i.quantity <= i.min_stock_threshold * 1.5);
     const dateStr = new Date().toLocaleDateString();
     
     // Convert to peso formatting manually for the report
-    const rows = lowStock.map(i => `
+    const rows = lowStock.length > 0 ? lowStock.map(i => `
       <tr style="border-bottom: 1px solid #333;">
         <td style="padding: 8px;">${i.name}</td>
         <td style="padding: 8px;">${i.category}</td>
         <td style="padding: 8px; color: #f43f5e; font-weight: bold;">${i.quantity} ${i.unit_type}</td>
       </tr>
-    `).join('');
+    `).join('') : `
+      <tr>
+        <td colspan="3" style="padding: 16px; text-align: center; color: #10b981;">All inventory items are healthy!</td>
+      </tr>
+    `;
 
     const html = `
       <html>
-        <body style="font-family: sans-serif; padding: 40px; background-color: #050506; color: #EDEDEF;">
-          <h1 style="color: #5E6AD2;">Automated Critical Stock Report</h1>
-          <p style="color: #8A8F98;">Generated on ${dateStr}</p>
-          <table style="width: 100%; text-align: left; border-collapse: collapse; margin-top: 20px;">
-            <tr style="border-bottom: 1px solid #5E6AD2; color: #8A8F98;">
-              <th style="padding: 8px;">Item Name</th>
-              <th style="padding: 8px;">Category</th>
-              <th style="padding: 8px;">Qty Remaining</th>
-            </tr>
-            ${rows}
+        <head>
+          <title>Critical Stock Report - ${dateStr}</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 40px; background-color: #050506; color: #EDEDEF; }
+            h1 { color: #5E6AD2; margin-bottom: 4px; }
+            p { color: #8A8F98; margin-top: 0; }
+            table { width: 100%; text-align: left; border-collapse: collapse; margin-top: 20px; }
+            th { padding: 10px 8px; border-bottom: 2px solid #5E6AD2; color: #8A8F98; text-transform: uppercase; font-size: 12px; }
+            td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 14px; }
+          </style>
+        </head>
+        <body>
+          <h1>Automated Critical Stock Report</h1>
+          <p>Generated on ${dateStr}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Item Name</th>
+                <th>Category</th>
+                <th>Qty Remaining</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows}
+            </tbody>
           </table>
         </body>
       </html>
     `;
     
     try {
-      const { uri } = await Print.printToFileAsync({ html });
-      await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
-    } catch (err) {
-      console.error(err);
+      if (Platform.OS === 'web') {
+        await Print.printAsync({ html });
+      } else {
+        const { uri } = await Print.printToFileAsync({ html });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf' });
+        }
+      }
+      showToast('Critical stock report generated successfully!', 'success');
+    } catch (err: any) {
+      console.error('PDF export error:', err);
+      showToast('Failed to export PDF report.', 'error');
     }
   };
 
